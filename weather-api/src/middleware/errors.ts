@@ -41,7 +41,9 @@ export function errorHandler(error: unknown, _req: Request, res: Response, _next
   res.status(status).json({ errors: [(error as Error).message] })
 }
 
-function getStatus(error: unknown): number {
+/** Which status code belongs to this error? GraphQL uses it too. */
+export function getStatus(error: unknown): number {
+  if (error instanceof ValidationError) return 400
   if (error instanceof UnauthenticatedError) return 401
   if (error instanceof ForbiddenError) return 403
   if (error instanceof NotFoundError) return 404

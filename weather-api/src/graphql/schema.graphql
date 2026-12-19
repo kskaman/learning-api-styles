@@ -1,0 +1,74 @@
+"A city for which we have a weather forecast"
+type City {
+  uuid: ID!
+  name: String!
+  country: String!
+  region: String!
+  timezone: String!
+  latitude: Float!
+  longitude: Float!
+  "True after a soft delete"
+  deleted: Boolean!
+  "The weather from today on, for 1 to 7 days"
+  forecasts(days: Int! = 3): [Forecast!]
+}
+
+type Forecast {
+  date: String!
+  "In degrees Celsius"
+  temperature: Int!
+  "In percent"
+  rainProbability: Int!
+  city: City!
+}
+
+"Finds cities that contain the text, for example { region: \"asia\" }"
+input CitySearch {
+  name: String
+  country: String
+  region: String
+}
+
+input CityInput {
+  name: String!
+  country: String!
+  region: String!
+  timezone: String!
+  latitude: Float!
+  longitude: Float!
+}
+
+"Like CityInput, but you only send what should change"
+input CityChanges {
+  name: String
+  country: String
+  region: String
+  timezone: String
+  latitude: Float
+  longitude: Float
+}
+
+type Tokens {
+  access: String!
+  refresh: String!
+}
+
+# The fields below have no ! at the end. If one of them fails, it becomes null, and the others still arrive.
+
+type Query {
+  "Sort by any field of a city. With a minus in front, it is sorted the other way round."
+  cities(search: CitySearch, sort: String! = "name", page: Int! = 1, pageSize: Int! = 10): [City!]
+  city(uuid: ID!): City
+}
+
+type Mutation {
+  obtainJwt(username: String!, password: String!): Tokens
+  refreshJwt(refresh: String!): String
+
+  "Only for admins"
+  createCity(data: CityInput!): City
+  "Only for admins"
+  updateCity(uuid: ID!, data: CityChanges!): City
+  "Only for admins"
+  deleteCity(uuid: ID!, softDelete: Boolean! = true): City
+}

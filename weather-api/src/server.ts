@@ -2,7 +2,7 @@ import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { generate } from 'selfsigned'
 import { app } from './app'
-import { PORT, TLS } from './config'
+import { IS_PRODUCTION, PORT, TLS } from './config'
 
 /**
  * TLS encrypts the traffic, so nobody on the way can read passwords and tokens.
@@ -18,5 +18,5 @@ const server = TLS ? await createTlsServer() : createHttpServer(app)
 
 server.listen(PORT, () => {
   const url = `${TLS ? 'https' : 'http'}://localhost:${PORT}`
-  console.log(`API   ${url}/api/cities\nDocs  ${url}/api/docs/v1`)
+  console.log(`REST     ${url}/api/docs/v1\nGraphQL  ${url}/${IS_PRODUCTION ? 'graphql' : 'graphiql'}`)
 })

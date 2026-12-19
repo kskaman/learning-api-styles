@@ -2,9 +2,10 @@ const env = process.env
 
 export const PORT = Number(env.PORT ?? 3000)
 export const TLS = process.argv.includes('--tls')
+export const IS_PRODUCTION = env.NODE_ENV === 'production'
 
 // Whoever knows the secret can create a valid admin token, so the default is for development only.
-if (env.NODE_ENV === 'production' && !env.JWT_SECRET) {
+if (IS_PRODUCTION && !env.JWT_SECRET) {
   throw new Error('JWT_SECRET must be set in production')
 }
 export const JWT_SECRET = env.JWT_SECRET ?? 'development-only-secret-never-use-in-production'

@@ -1,7 +1,7 @@
 # Weather API
 
 Our own version of the Weather Forecast Service from *Learning API Styles*, in TypeScript and Express.
-So far it covers chapter 5, REST.
+So far it covers chapter 5, REST, and chapter 6, GraphQL. The [notes](../notes/README.md) explain the ideas behind it.
 
 ## Run it
 
@@ -12,6 +12,7 @@ npm run dev
 
 - API: http://localhost:3000/api/cities
 - Documentation to try it out (Swagger UI): http://localhost:3000/api/docs/v1
+- GraphQL: http://localhost:3000/graphql, with a page for writing queries at http://localhost:3000/graphiql
 
 `npm run dev:tls` does the same with HTTPS. The browser warns about the certificate, because it is self-signed.
 
@@ -19,6 +20,8 @@ There are two users: `admin` with the password `admin`, and `user` with the pass
 The data is kept in memory, so restarting the server brings the original cities back.
 
 ## How it fits together
+
+REST and GraphQL are two entrances to the same services. These diagrams show REST.
 
 ![The path of a request: client, version check, authentication, rate limit, then the cache or the admin check, the controller, the service and the cities](docs/diagrams/architecture.svg)
 
@@ -46,3 +49,16 @@ Logging in and creating a city:
 | TLS | [server.ts](src/server.ts) |
 | OpenAPI | [openapi.yaml](docs/openapi.yaml), [docs.routes.ts](src/routes/docs.routes.ts) |
 | Errors and status codes | [errors.ts](src/middleware/errors.ts) |
+
+## Where to find each topic of chapter 6
+
+| Topic | Code |
+|---|---|
+| The schema | [schema.graphql](src/graphql/schema.graphql) |
+| Queries and mutations | [resolvers.ts](src/graphql/resolvers.ts) |
+| One request, step by step, and errors | [handler.ts](src/graphql/handler.ts) |
+| The 1 + n problem and the DataLoader | [context.ts](src/graphql/context.ts), [forecast.service.ts](src/services/forecast.service.ts) |
+| Limits for depth and size | [limits.ts](src/graphql/limits.ts) |
+| GraphiQL, only during development | [graphql.routes.ts](src/routes/graphql.routes.ts) |
+
+The forecasts are invented, so that the app works without a weather service.
