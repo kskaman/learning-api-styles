@@ -12,9 +12,9 @@ We follow the book from chapter 5 to the end.
 
 | Chapter | API style | Status |
 |---|---|---|
-| 5 | REST | Done, see [weather-api](./weather-api/README.md) |
-| 6 | GraphQL | Next |
-| 7 | Web feeds | Planned |
+| 5 | REST | Done, see [weather-api](./weather-api/README.md) and the [notes](./notes/01-rest.md) |
+| 6 | GraphQL | Done, see [weather-api](./weather-api/README.md) and the [notes](./notes/02-graphql.md) |
+| 7 | Web feeds | Next |
 | 8 | gRPC | Planned |
 | 9 | Webhooks | Planned |
 | 10 | WebSocket | Planned |
@@ -30,11 +30,13 @@ npm install
 npm run dev
 ```
 
-Then open the API documentation at http://localhost:3000/api/docs/v1 and try out the requests there.
+Then open the API documentation at http://localhost:3000/api/docs/v1 and try out the requests there. GraphQL is at http://localhost:3000/graphiql.
 
 ## Folders
 
 - [weather-api](./weather-api/README.md): our implementation, with diagrams and a table that shows where to find each topic.
+- [notes](./notes/README.md): each API style explained in simple words.
+- [exercises](./exercises/): small programs that go with the notes.
 - [reference](./reference/README.md): the parts of the book's original Python code that we look things up in.
 
 ## Credits
