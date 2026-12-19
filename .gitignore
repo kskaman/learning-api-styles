@@ -1,22 +1,49 @@
-.DS_Store
+# Dependencies
 node_modules/
-dist/
-.env
 
-# Generated when running the labs in reference/
+# Build output and caches
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.npm/
+
+# Logs
+*.log
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.csr
+*.srl
+*.p12
+SSLKEYLOGFILE*
+
+# Editors and operating systems
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local tools. The finished diagrams are in weather-api/docs/diagrams/
+.archify/
+.claude/
+.github/modernize/
+
+# Generated when running the Python labs in reference/
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 reference/django/app/tests/reports/
 reference/grpc/hub/
-reference/grpc/src/*.crt
-reference/grpc/src/*.csr
-reference/grpc/src/*.key
-reference/grpc/src/*.srl
-reference/**/*.log
 reference/**/docs/api/**/output/
-reference/**/SSLKEYLOGFILE*
-
-# Working files of the diagram tool, the finished diagrams are in weather-api/docs/diagrams/
-.archify/
