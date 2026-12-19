@@ -1,0 +1,397 @@
+openapi: 3.1.0
+info:
+  title: Weather API
+  version: v1
+  description: |
+    The REST API of chapter 5 of *Learning API Styles*, built with Express and TypeScript.
+
+    Anyone can read cities. To change them, you need the token of an admin:
+
+    1. Run `POST /api/jwt/obtain`, the username and password are filled in.
+    2. Copy the value of `access` from the response.
+    3. Click **Authorize**, paste it and confirm. It is valid for five minutes.
+
+servers:
+  - url: /
+
+tags:
+  - name: Cities
+    description: Cities and their coordinates
+  - name: Authentication
+    description: JSON Web Tokens (JWT)
+
+paths:
+  /api/cities:
+    get:
+      tags: [Cities]
+      summary: List cities
+      description: >
+        Returns one page of the cities. Responses are cached for 30 seconds, see the header `X-Cache`,
+        so a change can take that long to show up here.
+      operationId: listCities
+      security: [{}, { accessToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Version'
+        - $ref: '#/components/parameters/Fields'
+        - name: search_name
+          in: query
+          description: >
+            Finds cities whose name contains this text, ignoring case.
+            This works for every field: `search_region`, `search_country` and so on.
+          schema: { type: string }
+        - name: search_region
+          in: query
+          description: Finds cities whose region contains this text.
+          schema: { type: string }
+        - name: sort
+          in: query
+          description: The field to sort by. A leading `-` sorts in descending order, for example `-name`.
+          schema: { type: string, default: name }
+        - name: include_deleted
+          in: query
+          description: Whether to include soft-deleted cities.
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 3 }
+      responses:
+        '200':
+          description: One page of cities
+          headers:
+            X-Cache:
+              description: '`HIT` if the response comes from the cache, otherwise `MISS`.'
+              schema: { type: string, enum: [HIT, MISS] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CityPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [Cities]
+      summary: Create a city
+      operationId: createCity
+      security: [{ accessToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Version'
+      requestBody: { $ref: '#/components/requestBodies/City' }
+      responses:
+        '201':
+          description: The created city
+          headers:
+            Location:
+              description: The URL of the new city
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CityResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /api/cities/{uuid}:
+    parameters:
+      - $ref: '#/components/parameters/Uuid'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Cities]
+      summary: Get a city
+      description: Also returns soft-deleted cities, which have `deleted` set to `true`.
+      operationId: getCity
+      security: [{}, { accessToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Fields'
+      responses:
+        '200': { $ref: '#/components/responses/City' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    put:
+      tags: [Cities]
+      summary: Replace a city
+      description: A complete update. The request has to contain every field.
+      operationId: replaceCity
+      security: [{ accessToken: [] }]
+      requestBody: { $ref: '#/components/requestBodies/City' }
+      responses:
+        '200': { $ref: '#/components/responses/City' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      tags: [Cities]
+      summary: Change some fields of a city
+      description: A partial update. Fields that are left out stay as they are.
+      operationId: updateCity
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CityChanges' }
+            example: { name: Tokio }
+      responses:
+        '200': { $ref: '#/components/responses/City' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [Cities]
+      summary: Delete a city
+      operationId: deleteCity
+      security: [{ accessToken: [] }]
+      parameters:
+        - name: soft_delete
+          in: query
+          description: '`true` only hides the city, `false` removes it for good.'
+          schema: { type: boolean, default: true }
+      responses:
+        '200': { $ref: '#/components/responses/City' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412':
+          description: The city is already soft-deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errors' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /api/jwt/obtain:
+    post:
+      tags: [Authentication]
+      summary: Log in
+      description: >
+        Returns an access token (valid for 5 minutes) and a refresh token (24 hours).
+        The user `user` with the password `user` isn't an admin.
+      operationId: obtainTokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, examples: [admin] }
+                password: { type: string, examples: [admin] }
+      responses:
+        '200':
+          description: The tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access, refresh]
+                properties:
+                  access: { type: string }
+                  refresh: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/jwt/refresh:
+    post:
+      tags: [Authentication]
+      summary: Get a new access token
+      operationId: refreshToken
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/RefreshToken' }
+      responses:
+        '200':
+          description: The new access token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access]
+                properties:
+                  access: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/jwt/revoke:
+    post:
+      tags: [Authentication]
+      summary: Revoke a refresh token
+      description: Access tokens that were already issued stay valid until they expire.
+      operationId: revokeToken
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/RefreshToken' }
+      responses:
+        '200': { $ref: '#/components/responses/Empty' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/jwt/verify:
+    post:
+      tags: [Authentication]
+      summary: Check whether a token is valid
+      operationId: verifyToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Empty' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Version:
+      name: version
+      in: query
+      description: The version of the API. Both return the same for now.
+      schema: { type: string, enum: [v1, v2], default: v1 }
+    Fields:
+      name: fields
+      in: query
+      description: The fields to return, separated by commas. By default all of them.
+      schema: { type: string }
+      example: uuid,name
+    Uuid:
+      name: uuid
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      example: e6036616-dbae-4b96-956c-06ff7b479322
+
+  requestBodies:
+    City:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CityInput' }
+          example:
+            name: Copenhagen
+            country: Denmark
+            region: Europe
+            timezone: Europe/Copenhagen
+            latitude: 55.6761
+            longitude: 12.5683
+    RefreshToken:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [refresh]
+            properties:
+              refresh: { type: string }
+
+  responses:
+    City:
+      description: The city
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CityResult' }
+    Empty:
+      description: Success
+      content:
+        application/json:
+          schema: { type: object }
+    BadRequest:
+      description: The request is invalid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    Unauthenticated:
+      description: The credentials or the token are missing or invalid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    Forbidden:
+      description: The user isn't an admin
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    NotFound:
+      description: The city, the page or the API version doesn't exist
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    TooManyRequests:
+      description: Too many requests without a token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Errors' }
+
+  schemas:
+    CityChanges:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255, description: Has to be unique. }
+        country: { type: string, minLength: 1, maxLength: 255 }
+        region: { type: string, minLength: 1, maxLength: 255 }
+        timezone: { type: string, minLength: 1, maxLength: 255 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    CityInput:
+      allOf:
+        - $ref: '#/components/schemas/CityChanges'
+        - type: object
+          required: [name, country, region, timezone, latitude, longitude]
+    City:
+      description: With the parameter `fields`, only those fields are present.
+      type: object
+      properties:
+        uuid: { type: string, format: uuid }
+        name: { type: string }
+        country: { type: string }
+        region: { type: string }
+        timezone: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        deleted: { type: boolean, description: Whether the city is soft-deleted. }
+    CityResult:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: { $ref: '#/components/schemas/City' }
+    CityPage:
+      type: object
+      required: [count, next, previous, results]
+      properties:
+        count: { type: integer, description: The number of cities on all pages. }
+        next: { type: [string, 'null'], description: The URL of the next page. }
+        previous: { type: [string, 'null'], description: The URL of the previous page. }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/City' }
+    Errors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          items: { type: string }
