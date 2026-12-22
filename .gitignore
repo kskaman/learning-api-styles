@@ -36,7 +36,6 @@ desktop.ini
 
 # Local tools. The finished diagrams are in weather-api/docs/diagrams/
 .archify/
-.claude/
 .github/modernize/
 
 # Generated when running the Python labs in reference/

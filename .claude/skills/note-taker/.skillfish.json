@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "name": "note-taker",
+  "owner": "dvcrn",
+  "repo": "openclaw-skills-marketplace",
+  "path": "plugins/bytesagain3--note-taker/skills/note-taker",
+  "branch": "main",
+  "sha": "b7b9ede73c6aa0d419bc91ed9c3473f7a37444bd",
+  "source": "manual"
+}
