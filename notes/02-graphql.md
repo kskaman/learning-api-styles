@@ -1,51 +1,29 @@
-# Chapter 2: GraphQL, where the client writes the order
+# GraphQL, or letting the client write the question
 
-It is 2012. Facebook's app on the phone is slow. Phones have weak batteries, and mobile data is expensive. To show a single screen, the app has to ask many addresses one after the other, and each of them sends back far more than fits on the screen.
+_A walk through chapter 6 of "Learning API Styles" by Lukasz Dynowski and Marcin Dulak (O'Reilly). You don't need the book, but read [the REST chapter](./01-rest.md) first, because we'll argue with it a lot. The comparisons and little stories are mine, except for the restaurant, which is the book's. Facts that aren't in the chapter carry the tag `[beyond chapter]`, and so does everything about our own [weather-api](../weather-api/README.md)._
 
-The engineers could have built a special address for each screen. But there were new screens every week, and several apps, and old versions of those apps that nobody had updated. So they turned the whole idea around:
-
-**What if the server doesn't decide what's in the answer, but the client does?**
-
-In 2015 they gave the result away to everybody, and that is GraphQL. By the end of this chapter you'll know how it works, why it is so pleasant for clients, and why it gives the people who run the servers a few sleepless nights.
-
-Our [weather-api](../weather-api/README.md) speaks GraphQL too, next to REST. Start it if you want to try things while you read:
-
-```bash
-cd weather-api
-npm install
-npm run dev
-```
-
-Then open http://localhost:3000/graphiql. On the left you write a query, click on the pink button, and see the answer on the right. You can copy every query in this chapter into it. (The page loads its scripts from the internet.)
-
-**In this chapter**
-
-1. [The problem with the fixed menu](#1-the-problem-with-the-fixed-menu)
-2. [Ask for a shape, get the shape](#2-ask-for-a-shape-get-the-shape)
-3. [Why it is called "graph"](#3-why-it-is-called-graph)
-4. [The schema](#4-the-schema)
-5. [Resolvers do the work](#5-resolvers-do-the-work)
-6. [Reading](#6-reading)
-7. [Writing](#7-writing)
-8. [When something goes wrong](#8-when-something-goes-wrong)
-9. [The 1 + n trap](#9-the-1--n-trap)
-10. [Keeping strangers in check](#10-keeping-strangers-in-check)
-11. [Documentation for free](#11-documentation-for-free)
-12. [When to use GraphQL](#12-when-to-use-graphql)
+1. [All I wanted was the temperature](#1-all-i-wanted-was-the-temperature)
+2. [Rub out the values](#2-rub-out-the-values)
+3. [Two restaurants](#3-two-restaurants)
+4. [Where the graph comes in](#4-where-the-graph-comes-in)
+5. [A list of everything you may ask](#5-a-list-of-everything-you-may-ask)
+6. [Inside the kitchen](#6-inside-the-kitchen)
+7. [Renaming Tokyo](#7-renaming-tokyo)
+8. [Half an answer](#8-half-an-answer)
+9. [The waiter who kept walking](#9-the-waiter-who-kept-walking)
+10. [A stranger writes the questions](#10-a-stranger-writes-the-questions)
+11. [An API that describes itself](#11-an-api-that-describes-itself)
+12. [Where did the work go?](#12-where-did-the-work-go)
+13. [Now you explain it](#13-now-you-explain-it)
+14. [Tables to look things up](#14-tables-to-look-things-up)
 
 ---
 
-## 1. The problem with the fixed menu
+## 1. All I wanted was the temperature
 
-Say you are building a small weather app. The start screen shows one thing: *the name of each city, and today's temperature*.
+Let's build a weather app for a phone. The first screen should be as simple as possible: a list of cities, and next to each name the temperature today. Two small pieces of information per city. What could go wrong?
 
-With REST, you start like this:
-
-```text
-GET /api/cities
-```
-
-And you get this for each city:
+We have a REST API, so we ask it for the cities. Our weather-api sends 1,188 bytes for its six cities `[beyond chapter]`, and for each one it looks like this:
 
 ```json
 {
@@ -60,32 +38,343 @@ And you get this for each city:
 }
 ```
 
-You wanted *one* of these eight fields. That's called **over-fetching**: you get more than you need.
+I wanted the name. I got the time zone, and the longitude to four decimal places. This is called **over-fetching**: the answer contains more than you need, and your phone's battery pays for the delivery.
 
-And the temperature isn't even in there. A typical REST API would have another address for it, so you ask again for each city:
+But look again, because there's a second problem, and it's the opposite of the first. The temperature isn't in there at all! In the book's service, forecasts live at another address, `/api/forecasts`. So I have to ask again, for each city. And I can't even send those questions off at the same time as the first one, since I don't know which cities there are until the first answer has arrived. This is **under-fetching**: the answer contains too little, and you have to go back.
 
-```text
-GET /api/forecasts?city=7941b0df...
-GET /api/forecasts?city=89ee4c08...
-GET /api/forecasts?city=...            and so on
+So the same answer was too big and too small. That's a sign that something is wrong with the arrangement and not with our weather service. The server decided what goes into an answer, and it decided long before anybody drew this screen.
+
+You could fix it for this one screen. Build a special address that returns names and temperatures and nothing else. It'll work beautifully until Thursday, when the designer wants the chance of rain as well. And then someone makes an app for a watch, which has room for three cities. Before long you have an address for every screen, and nobody can change a screen without asking the people who run the server.
+
+This is roughly where Facebook was in 2012. They were rewriting their apps for iPhones and Android. Phones were slow, and data was expensive. There were many different clients to support, and a REST API had to be changed whenever a screen wanted something new. What they came up with is called **GraphQL**. They gave it away as open source in 2015, and by now it has a foundation of its own.
+
+## 2. Rub out the values
+
+You could invent GraphQL yourself. Let me show you how.
+
+Write down the answer you _wish_ you had received. Don't worry about whether the server can do it. Just write it down, the way you'd like it to arrive:
+
+```json
+{
+  "cities": [
+    { "name": "Cairo", "forecasts": [{ "temperature": 16 }] },
+    { "name": "Istanbul", "forecasts": [{ "temperature": 11 }] }
+  ]
+}
 ```
 
-That's **under-fetching**: one answer isn't enough, so you have to ask again. On a phone with bad reception, each round trip hurts.
+Now take an eraser and rub out all the values, since those are what you don't know yet. One city is enough as a pattern for all of them. What's left over?
 
-You could repair both. In chapter 1 we had `?fields=name` against the first problem. Against the second one, you could build a special address, `/api/cities-with-temperature-for-the-start-screen`. But next week the designer wants the chance of rain on the screen as well. And the watch app wants only three cities. Soon you have one address per screen, and for every change in the app, somebody has to change the server.
+```graphql
+{
+  cities {
+    name
+    forecasts {
+      temperature
+    }
+  }
+}
+```
 
-### A restaurant with two menus
+That's a GraphQL query. It's the answer with holes in it, and the server fills the holes. We'll add one small detail, `forecasts(days: 1)`, to say that we only want today, and then our screen is finished. You can really send this to our weather-api, and it comes back in a single round trip. `[beyond chapter]`
 
-Think of two restaurants:
+So the idea in one breath is this: _the server publishes a description of everything it has, the client sends a form listing just the parts it wants, and the answer comes back in the shape of the form._
 
-- **REST is the one with the set menu.** Number 4 is schnitzel with fries and salad. You don't like salad? You get it anyway. You'd like an egg on top? Sorry, then we'd have to print a new menu.
-- **GraphQL is the one with the order pad.** The menu lists all ingredients. You write down exactly what you want on your plate, and that's what comes out of the kitchen. All on one plate, in one go.
+If you've used SQL, this should feel familiar. In SQL you don't tell the database how to walk through its files. You say what you'd like to have, and it finds a way. Languages like that are called **declarative**. The difference is in what's behind the counter. SQL talks to a database. GraphQL talks to an _API_, and the data behind that may come from a database, or from files, or from three other services that are older than you'd like.
 
-The second one sounds much better, doesn't it? Keep in mind that somebody has to cook it. We'll get back to the kitchen.
+### And how does it travel?
 
-## 2. Ask for a shape, get the shape
+You might suspect some new kind of connection. But GraphQL just borrows the one we have. The query is a piece of text, so we put it into the body of an ordinary HTTP request:
 
-This is the start screen of our app, as a GraphQL query:
+```http
+POST /graphql HTTP/1.1
+Content-Type: application/json
+
+{"query": "query GetAllCities { cities { name } }"}
+```
+
+```json
+{
+  "data": {
+    "cities": [
+      { "name": "Cairo" },
+      { "name": "Istanbul" },
+      { "name": "Mexico City" },
+      { "name": "Sao Paulo" },
+      { "name": "Sydney" },
+      { "name": "Tokyo" }
+    ]
+  }
+}
+```
+
+That's 137 bytes instead of 1,188. `[beyond chapter]`
+
+Notice what has happened to the lovely system of the last chapter. There, each thing had its own address, and the method told you what was going to happen to it. Here there's typically **one address for everything**, and nearly every request is a `POST`. All the meaning has moved out of the address and into the text. Keep that in mind. It's the source of most of the advantages, and later on we'll get the bill for it.
+
+## 3. Two restaurants
+
+The book has a comparison for this that I like a lot.
+
+In the first restaurant there's a printed menu with fixed meals. Number 4 is fish with rice. If you'd like the fish without the rice, you get the rice anyway and leave it on your plate. If you'd like something that isn't on the menu, they have to add it first, print new menus, and hand them out to everybody. That's REST.
+
+In the second restaurant, the menu is a list of ingredients. You write down what you want on your plate, and the kitchen puts together exactly that. Nothing gets left over, and you don't have to order a second time. That's GraphQL.
+
+Everybody prefers the second restaurant when they hear this. But whenever a comparison makes one side look perfect, I'd ask who isn't in the picture. In this case it's the cook. In the first restaurant, the cook knows ahead of time every dish that will ever be ordered, and can prepare. In the second one, anything may come through the door, including an order for ten thousand omelettes on a single slip of paper. We'll go and visit the cook in a while, and find that he has a few things to say.
+
+## 4. Where the graph comes in
+
+Why is it called *Graph*QL?
+
+Take a piece of paper, draw a dot for every thing you have, and draw a line wherever two things belong together. A city has forecasts, so there's a line from the city to each of its forecasts. A forecast is about a city, so you can walk the line backwards as well.
+
+```mermaid
+flowchart LR
+    S([You start here]) --> C((City))
+    C -- forecasts --> F((Forecast))
+    F -- city --> C
+```
+
+Mathematicians call such a drawing a **graph**. The dots are **nodes** and the lines are **edges**. It has nothing to do with the graphs that show stock prices.
+
+Now read our query again, and you'll see that it's a walk through this drawing. Start at the cities. Pick up the name. Follow the line to the forecasts, and pick up the temperature there. Each time you open a curly bracket, you're walking along a line to another dot.
+
+So the two styles make you see the same data differently. In REST you see a collection of _things_, each with its address. In GraphQL you see things _and the connections between them_, and the connections are what you travel on.
+
+There's a trap in this picture. Look at the arrows: from the city you can get to the forecast, and from the forecast back to the city. So how long can a walk be? Hold that thought until section 10.
+
+## 5. A list of everything you may ask
+
+If the client may ask for anything it likes, how does it know what there is? The second restaurant needs its list of ingredients. In GraphQL this list is called the **schema**, and it's the agreement between the two sides.
+
+The book's library builds the schema from Python code, so you never get to see it written out. That's a pity, because it reads well. Here's a piece of [ours](../weather-api/src/graphql/schema.graphql): `[beyond chapter]`
+
+```graphql
+type City {
+  uuid: ID!
+  name: String!
+  forecasts(days: Int! = 3): [Forecast!]
+}
+
+type Query {
+  cities(
+    search: CitySearch
+    sort: String! = "name"
+    page: Int! = 1
+    pageSize: Int! = 10
+  ): [City!]
+}
+```
+
+You can nearly read it aloud. There's a type called `City`. It has a `name`, which is a piece of text. It has `forecasts`, and you may say for how many days, and if you don't, you get three. The square brackets mean a list. And `Query` is the front entrance: everything you can start with is listed there.
+
+The exclamation mark is a promise: _this will never be `null`_. So `name: String!` means that a city always has a name. You might think that a good server would put exclamation marks on everything, to be as reliable as possible. In section 8 we'll see why that's a bad idea.
+
+Which comes first, the list or the kitchen? Some people write the schema and then the code that fulfils it. That's **schema-first**, and we do it that way, because you can see the whole agreement on one page. Others write code and let a library produce the schema. That's **code-first**, and it's what the book does. You end up in the same place.
+
+What do we gain from all these types? Suppose your finger slips, and you ask for `nam`. In many systems you'd get back nothing, or `undefined`, and spend half an hour looking for the reason. Here the server compares your query with the schema before it does any work at all, and it tells you: `[beyond chapter]`
+
+```json
+{
+  "errors": [
+    {
+      "message": "Cannot query field \"nam\" on type \"City\". Did you mean \"name\"?"
+    }
+  ]
+}
+```
+
+That's the same service that a type checker does for a program. The mistake is found by reading, before anything has run.
+
+## 6. Inside the kitchen
+
+A query has arrived. What happens to it?
+
+First the server **parses** it. Is this GraphQL at all, or did someone forget a bracket? Then it **validates** it, which is the comparison with the schema we've just seen. If either of those fails, the query goes straight back. Only then does the server **execute** it.
+
+And how do you execute a form with holes in it? You need someone who can fill the holes. For each field there's a function whose job is to get the value of this one field. It's called a **resolver**. The server walks through the query from the outside to the inside, and at each field it calls the resolver:
+
+```mermaid
+flowchart LR
+    Q["cities"] --> A["Cairo"]
+    A --> A1["name: Cairo"]
+    A --> A2["forecasts"]
+    A2 --> A3["temperature: 16"]
+    Q --> B["Istanbul"]
+    B --> B1["name: Istanbul"]
+    B --> B2["forecasts"]
+    B2 --> B3["temperature: 11"]
+```
+
+In our API, this is what it looks like for a city (a little shortened, the whole thing is in [resolvers.ts](../weather-api/src/graphql/resolvers.ts)): `[beyond chapter]`
+
+```ts
+const toCity = (city) => ({
+  ...city, // name, country and so on are already there
+  forecasts: async ({ days }, context) => {
+    // runs only if the query asks for forecasts
+    const forecasts = await context.forecasts.load(city.uuid);
+    return forecasts.slice(0, days);
+  },
+});
+```
+
+Look at the difference between the two parts. The name is simply there. But `forecasts` is a function, and a function does nothing until somebody calls it. If your query doesn't mention forecasts, then nobody calls it, and nobody goes to look for the weather. So the client pays only for what it orders, and that comes about almost by itself, just from putting functions in the right places.
+
+The resolver also hides where the data comes from. It may ask a database, or call an old REST service in the basement. The client can't tell. That's why some companies put GraphQL in front of a whole crowd of services as a single front door.
+
+## 7. Renaming Tokyo
+
+So far we've only looked at things. Let's change something, and follow the book as it renames a city. If you want to do it along with me, start our weather-api and open http://localhost:3000/graphiql. (That's Graph*i*QL with an _i_, a page for trying out queries. Whoever chose that name never had to say it on the telephone.)
+
+### Finding it
+
+To change a city, we have to be able to point at it, so we need its identifier:
+
+```graphql
+query GetCityUUID {
+  cities {
+    uuid
+    name
+  }
+}
+```
+
+Two fields for each city, and among them is the one we're after: Tokyo, `e6036616-dbae-4b96-956c-06ff7b479322`.
+
+### Getting permission
+
+In REST, writing was done with other HTTP methods. Here we only have `POST`, so the text has to say that we want to change something. It does so with the word **`mutation`**:
+
+```graphql
+mutation GetJWT {
+  obtainJwt(username: "admin", password: "admin") {
+    token {
+      token
+    }
+  }
+}
+```
+
+```json
+{ "data": { "obtainJwt": { "token": { "token": "eyJhbGciOiJIU..." } } } }
+```
+
+You'll recognise the result. It's the sealed note from [the REST chapter](./01-rest.md#8-how-to-recognise-someone-youve-forgotten), and it goes into the same header, `Authorization: Bearer ...`. GraphQL didn't need to invent anything here.
+
+And see how this action has a proper name, `obtainJwt`. In REST we had a few verbs for everything, and if you wanted to "approve" or "merge" something, you had to squeeze it into one of them. In GraphQL you make up a name that says what you intend.
+
+### Changing it
+
+```graphql
+mutation RenameCity($city: UUID = "e6036616-dbae-4b96-956c-06ff7b479322") {
+  updateCity(data: { uuid: $city, name: "Tokio" }) {
+    name
+  }
+}
+```
+
+```json
+{ "data": { "updateCity": { "name": "Tokio" } } }
+```
+
+Two things are worth a look. A mutation has curly brackets at the end, just like a query, so you can say what you want to see after the change. Here it's only the name.
+
+And there's `$city`, a **variable**. Why not write the identifier directly into the text? In this example you could. But think of a real program, where the value comes from an input field that some stranger types into. If you glue that into your query, then somebody will type a quotation mark followed by a query of their own, and your server will obediently run it. With a variable, the text of the query stays as it is and the value travels separately, so a value can never turn into an instruction. `[beyond chapter]`
+
+### Three things at once
+
+Now something that REST can't do. We'll create a city, rename one and delete one, all in a single request:
+
+```graphql
+mutation CUDCity($city: UUID = "e6036616-dbae-4b96-956c-06ff7b479322") {
+  createCity(
+    data: {
+      name: "Warsaw"
+      country: "Poland"
+      region: "Europe"
+      timezone: "Europe/Warsaw"
+      latitude: 52.249782
+      longitude: 21.012176
+    }
+  ) {
+    uuid
+    name
+  }
+  updateCity(data: { uuid: $city, name: "Tokio" }) {
+    uuid
+    name
+  }
+  deleteCity(data: { uuid: $city }) {
+    uuid
+  }
+}
+```
+
+Let's keep count. We start with 6 cities. Warsaw arrives, and there are 7. Tokyo becomes Tokio (which it already was, after the previous step), so there are still 7. Then Tokio is deleted, and we're back to 6.
+
+But wait. How do we know that they happen in this order? If the server did them all at the same time, it might delete the city first, and then there'd be nothing to rename. So GraphQL makes a promise: mutations in one request run **one after the other**, from top to bottom. The fields of a query may be fetched side by side, because looking at things in a different order doesn't change what you see. `[beyond chapter]`
+
+One thing it does _not_ promise. If the third one fails, the first two aren't undone. Warsaw stays. It's a list of errands, and if the last shop is closed, you still have the bread. `[beyond chapter]`
+
+If you're typing along on our weather-api, you'll need to write two things differently. The identifier is an argument of its own, `updateCity(uuid: $city, data: {name: "Tokio"})`, and the variable has the type `ID!`. And `obtainJwt` hands you `access` and `refresh` directly. `[beyond chapter]`
+
+## 8. Half an answer
+
+Let's do something silly on purpose. Our weather-api can predict seven days. I'll ask it for ninety-nine, and in the same request I'll ask for something perfectly reasonable:
+
+```graphql
+{
+  a: cities {
+    name
+    forecasts(days: 99) {
+      temperature
+    }
+  }
+  b: cities(search: { region: "africa" }) {
+    name
+  }
+}
+```
+
+(The `a:` and `b:` are **aliases**. I'm using `cities` twice, and the answer can't have two entries with the same name, so I give them names of my own.)
+
+Now you're the server. In REST you'd have to pick a status code. Will you say `400`, because ninety-nine days is nonsense? But part `b` was fine! Will you say `200`? But something failed! One number for the whole answer isn't enough, because the answer has several parts, and each has its own fate.
+
+GraphQL doesn't try. It sends what worked, and next to it a list of what didn't (I've kept only the first city): `[beyond chapter]`
+
+```json
+{
+  "errors": [
+    {
+      "message": "days: Too big: expected number to be <=7",
+      "path": ["a", 0, "forecasts"]
+    }
+  ],
+  "data": {
+    "a": [{ "name": "Cairo", "forecasts": null }],
+    "b": [{ "name": "Cairo" }]
+  }
+}
+```
+
+There's a hole where the forecast should be, and `path` tells you which hole: in `a`, at city number 0, the field `forecasts`. Your app can show everything else and write "no forecast available" in that one place.
+
+And the status code is `200`. That feels wrong at first. But think of the status as a statement about the _parcel_. It was delivered. Whether everything inside is in one piece, you'll find out when you open it. So if you come from REST, you have to give up an old habit: **a `200` doesn't mean that it worked. Look for `errors`.** The people who write the standard aren't entirely happy with this either, and a draft from 2024 moves away from always sending `200`.
+
+### What the exclamation mark can do to you
+
+Now we can settle the matter from section 5. Suppose we'd written the forecasts with an exclamation mark at the very end, `[Forecast!]!`, and so promised that this field is never `null`. And then a forecast fails.
+
+GraphQL can't put `null` there, because we promised. It has no forecast either. So it does the only thing left that keeps the promise: it throws away the whole _city_, because a city without its forecasts mustn't exist. If the city has been promised as well, the list has to go, and so on upwards. One missing temperature, and in the worst case the entire answer is empty.
+
+It's like a chain of people who have all sworn never to come back with empty hands. If the last one fails, none of them come back.
+
+So a promise is worth making only if you can keep it. A city's name is there for certain. A forecast that has to be fetched from somewhere can always fail, and it's better to say so. `[beyond chapter]`
+
+## 9. The waiter who kept walking
+
+It's time to visit the cook. Take our first query, the harmless one:
 
 ```graphql
 {
@@ -98,644 +387,248 @@ This is the start screen of our app, as a GraphQL query:
 }
 ```
 
-And this is the answer, shortened to two cities:
+We saw how it's executed. For each city the server calls the resolver for `forecasts`, and the resolver does its job and asks the database for the forecasts of _its_ city. It's a small, neat function. You could stare at it all day and not find anything wrong with it.
 
-```json
-{
-  "data": {
-    "cities": [
-      {
-        "name": "Cairo",
-        "forecasts": [{ "temperature": 16 }]
-      },
-      {
-        "name": "Istanbul",
-        "forecasts": [{ "temperature": 11 }]
-      }
-    ]
-  }
-}
-```
+Let's count how often we go to the database. Once for the list of cities. Then once for Cairo, once for Istanbul, once for Mexico City, and so on:
 
-Look at the two of them again. **The answer has the same shape as the question.** A query is like an empty form, and the server fills it in. That's the heart of GraphQL. Everything else in this chapter follows from it.
+$$\text{trips} = 1 + n$$
 
-No field too many, no second request. In numbers, for our six cities:
+For six cities that's 7 trips. All right. For a thousand cities it's 1,001, and the poor database is on its knees. This is known as the **1 + n problem**, or n + 1 if you like it the other way round. What makes it nasty is that no single piece of the code is wrong. The mistake is in the _pattern_, and you can only see that from further away.
 
-| | Size of the answer |
-|---|---|
-| REST, all cities | 1,188 bytes |
-| GraphQL, only the names | 137 bytes |
-| GraphQL, names *and* temperatures | 335 bytes |
+Now imagine a waiter with a table of six people who all want coffee. He takes the first order, walks to the kitchen, comes back with one coffee, takes the second order, walks to the kitchen... Every trip is done perfectly, and you want to scream.
 
-(To be fair: REST with `?fields=name` would also be small.)
+What does a good waiter do? He goes around the table, writes everything down, and walks _once_. And we can teach our resolvers the same thing. Instead of going to the database, each resolver leaves a note: "I need the forecasts for Cairo." When everyone has left their note, one helper collects them all and makes a single trip. Such a helper is called a **data loader**. The book uses a ready-made extension of its library for this and points to data loaders in a footnote. Ours is in [context.ts](../weather-api/src/graphql/context.ts). `[beyond chapter]`
 
-You say *what* you want, not *how* to get it. This is called **declarative**, and you know it from another language: SQL. The difference is what they talk to. SQL talks to a database. GraphQL talks to an API, and behind that can be anything: a database, a file, three other services.
-
-### It's only a POST
-
-Is there some new kind of connection behind it? No. A GraphQL query is a piece of text that travels in an ordinary HTTP request:
-
-```http
-POST /graphql HTTP/1.1
-Content-Type: application/json
-
-{"query": "{ cities { name } }"}
-```
-
-You don't need a library for that, `fetch` is enough:
-
-```ts
-const response = await fetch('http://localhost:3000/graphql', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ query: '{ cities { name } }' }),
-})
-```
-
-In REST, there are many addresses and several methods. In GraphQL, there is **one address and nearly always `POST`**. Everything that matters is in the text.
-
-## 3. Why it is called "graph"
-
-Draw your data on a piece of paper: a dot for each thing, and a line wherever two things belong together. Cities have forecasts, and each forecast belongs to a city. If our app had users, they would have favorite cities, and friends with favorite cities of their own.
-
-```mermaid
-flowchart LR
-    U((User)) -- favorites --> C((City))
-    U -- friends --> U
-    C -- forecasts --> F((Forecast))
-    F -- city --> C
-```
-
-Dots and lines: in mathematics, that's a **graph**. The dots are called *nodes*, and the lines *edges*.
-
-A query is a walk through this picture. You start somewhere, take what you need, walk along a line to the next dot, and take something there:
-
-```graphql
-{
-  cities {            # start at the cities
-    name              # take the name
-    forecasts {       # walk along the line to the forecasts
-      temperature     # take the temperature
-    }
-  }
-}
-```
-
-In REST you think in *things with addresses*. In GraphQL you think in *things and how they are connected*.
-
-## 4. The schema
-
-The customer in our restaurant can only order what's on the list of ingredients. In GraphQL, this list is called the **schema**. It's the contract between client and server, and it's pleasant to read. This is a part of [ours](../weather-api/src/graphql/schema.graphql):
-
-```graphql
-type City {
-  uuid: ID!
-  name: String!
-  latitude: Float!
-  forecasts(days: Int! = 3): [Forecast!]
-}
-
-type Forecast {
-  date: String!
-  temperature: Int!
-  city: City!
-}
-
-type Query {
-  cities(search: CitySearch, sort: String! = "name", page: Int! = 1, pageSize: Int! = 10): [City!]
-  city(uuid: ID!): City
-}
-```
-
-Read it like this: there is a type `City`. It has a `name`, and that is a text. It has `forecasts`, and that is a list of `Forecast`. The type `Query` is the entrance: here are the things with which a query may begin.
-
-### The exclamation mark
-
-It means: **this is never `null`**. You can rely on it. In lists, it can be in two places, and that looks odd at first:
-
-| Type | May the list be missing? | May there be holes in it? |
-|---|---|---|
-| `[City]` | Yes | Yes |
-| `[City!]` | Yes | No |
-| `[City!]!` | No | No |
-
-Why don't we write `!` everywhere? Section 8 has a surprise for you.
-
-### The vocabulary
-
-You don't have to learn this by heart. Come back when you need it.
-
-| Word | Meaning |
-|---|---|
-| **Schema** | The list of everything that exists, with types |
-| **Type** | The shape of a thing, such as `City` |
-| **Field** | One piece of a thing, such as `name` |
-| **Argument** | A special wish for a field: `forecasts(days: 1)` |
-| **Scalar** | A simple value at the end of the walk: `Int`, `Float`, `String`, `Boolean`, `ID` |
-| **Input** | The shape of data that you send *in*, such as `CityInput` |
-| **Query** | Read something |
-| **Mutation** | Change something |
-| **Subscription** | "Keep me posted": the server sends news, often over a WebSocket. Our API doesn't have any |
-| **Resolver** | The function that gets the value of a field |
-
-### What comes first, the list or the kitchen?
-
-- **Schema-first**: you write the schema, and then the code that fulfils it. Client and server people can agree on it before anybody has programmed anything.
-- **Code-first**: you write code, and a library makes the schema out of it. Nothing can drift apart, because there is only one source.
-
-The book uses code-first. We use schema-first, because you can see the contract at a glance.
-
-### The server checks before it cooks
-
-Since everything has a type, the server can check a query *before* it does any work. If you make a typo:
-
-```graphql
-{ cities { nam } }
-```
-
-you get an answer that is more helpful than many a colleague:
-
-```json
-{"errors":[{"message":"Cannot query field \"nam\" on type \"City\". Did you mean \"name\"?"}]}
-```
-
-A good editor knows the schema too. It completes the names while you are typing, and underlines mistakes in red.
-
-## 5. Resolvers do the work
-
-The schema only says *what* exists. Somebody has to get it. For this, there are **resolvers**, and they are nothing more than functions:
-
-```ts
-const query = {
-  cities: (args) => cityService.listCities(...),
-  city: ({ uuid }) => toCity(cityService.getCity(uuid)),
-}
-```
-
-When a query arrives, GraphQL walks down through it, calls the function for each field, and puts the results together:
-
-```mermaid
-flowchart LR
-    Q["cities"] --> A["Cairo"] --> A1["name: Cairo"]
-    A --> A2["forecasts()"] --> A3["temperature: 16"]
-    Q --> B["Istanbul"] --> B1["name: Istanbul"]
-    B --> B2["forecasts()"] --> B3["temperature: 11"]
-```
-
-For `name` there's nothing to do, the value is already in the city. For `forecasts` we need a function. And here comes the clever part: **it's only called if somebody asks for forecasts.** If you only want names, nobody looks for the weather.
-
-```ts
-const toCity = (city) => ({
-  ...city,                          // name, country, latitude and so on
-  forecasts: async ({ days }, context) => {
-    const forecasts = await context.forecasts.load(city.uuid)
-    return forecasts.slice(0, days)
-  },
-})
-```
-
-This is slightly shortened. The full version is in [resolvers.ts](../weather-api/src/graphql/resolvers.ts).
-
-### A reward for good order
-
-Do you remember our [city.service.ts](../weather-api/src/services/city.service.ts) from chapter 1? It knows nothing about HTTP, and now that pays off. For GraphQL, we didn't have to change a single line in it:
-
-```mermaid
-flowchart LR
-    R["REST<br/>controllers"] --> S["City service<br/>the rules"]
-    G["GraphQL<br/>resolvers"] --> S
-    S --> D[(Cities)]
-```
-
-A city's name must be unique, latitudes end at 90, and a deleted city can't be deleted again: these rules are in one place and apply to both. If your rules were in the controllers, you'd now have to write them a second time.
-
-The client never finds out where a resolver gets its data. That's why many companies use GraphQL as a **front door**: behind it there are ten old services, and in front the client sees one tidy graph.
-
-## 6. Reading
-
-You already know the basics. These are the tools you'll need after that.
-
-### Arguments
-
-Every field can have special wishes, not only the first one:
-
-```graphql
-{
-  cities(search: { region: "asia" }, sort: "-name") {
-    name
-    forecasts(days: 2) {
-      date
-      temperature
-    }
-  }
-}
-```
-
-In REST, the wishes are at the end of the address and apply to everything. Here they are right next to the field they belong to.
-
-### Page by page
-
-```graphql
-{ cities(page: 2, pageSize: 2) { name } }
-```
-
-It's the same as in REST, and with the same upper limit of 100. GraphQL has no opinion about pages, so you have to build them yourself. Never offer a list without a limit!
-
-### Aliases
-
-What if you want the same field twice, with different wishes? The answer can't have two keys called `cities`. So you give them names:
-
-```graphql
-{
-  warm: cities(search: { region: "africa" }) { name }
-  far:  cities(search: { name: "tokyo" }) { name }
-}
-```
-
-```json
-{"data":{"warm":[{"name":"Cairo"}],"far":[{"name":"Tokyo"}]}}
-```
-
-### Variables
-
-In a real app, the region comes from an input field. You might be tempted to glue it into the text:
-
-```ts
-const query = `{ cities(search: { region: "${input}" }) { name } }`   // please don't!
-```
-
-If somebody types in a quotation mark, your query is broken. And if somebody types in something clever, it does something other than you wanted. It's the same mistake as with SQL injection.
-
-The right way is to leave the query as it is and send the values separately:
-
-```graphql
-query Trip($region: String!, $days: Int!) {
-  cities(search: { region: $region }) {
-    name
-    forecasts(days: $days) { temperature rainProbability }
-  }
-}
-```
-
-```json
-{ "region": "asia", "days": 2 }
-```
-
-`Trip` is a name that you can choose freely. It helps you to find the query in the logs later. In GraphiQL, the values go into the field *Variables* at the bottom.
-
-### Fragments
-
-If you need the same fields in several places, you can give them a name:
-
-```graphql
-{
-  first: cities(page: 1, pageSize: 1) { ...card }
-  second: cities(page: 2, pageSize: 1) { ...card }
-}
-
-fragment card on City {
-  name
-  country
-}
-```
-
-## 7. Writing
-
-A query only reads. If you want to change something, you write **`mutation`** in front:
-
-```graphql
-mutation {
-  obtainJwt(username: "admin", password: "admin") {
-    access
-  }
-}
-```
-
-Compare this with REST. There it was always the same few verbs, and the address said which thing. Here you give each action its own name: `createCity`, `renameCity`, `sendStormWarning`. It's closer to how you talk about your program. No more puzzling over which of the five verbs fits "send a storm warning".
-
-| | REST | GraphQL |
-|---|---|---|
-| Create | `POST /api/cities` | `createCity(data: {...})` |
-| Change | `PATCH /api/cities/{uuid}` | `updateCity(uuid: "...", data: {...})` |
-| Delete | `DELETE /api/cities/{uuid}` | `deleteCity(uuid: "...")` |
-
-### Create a city
-
-With the token from above, you may change things. In GraphiQL, it goes into the field *Headers*:
-
-```json
-{ "Authorization": "Bearer eyJhbGciOi..." }
-```
-
-It's the same wristband as in chapter 1. GraphQL doesn't have a login of its own, and it doesn't need one.
-
-```graphql
-mutation {
-  createCity(data: {
-    name: "Osloo", country: "Norway", region: "Europe",
-    timezone: "Europe/Oslo", latitude: 59.9139, longitude: 10.7522
-  }) {
-    uuid
-    forecasts(days: 1) { temperature }
-  }
-}
-```
-
-Did you see the last lines? A mutation also has an answer, and you choose its shape. You create a city and get its first forecast in the same breath. In REST, that would be another request.
-
-### Several things at once
-
-Oh dear, we wrote "Osloo". Let's correct that, and then clean up:
-
-```graphql
-mutation ($id: ID!) {
-  updateCity(uuid: $id, data: { name: "Oslo" }) { name }
-  deleteCity(uuid: $id) { deleted }
-}
-```
-
-Two changes, one request. The order is guaranteed here: **mutations run one after the other**, from top to bottom. Fields of a query, on the other hand, may run at the same time, since they only look and can't get in each other's way.
-
-But be careful: this isn't a transaction. If the second one fails, the first one has still happened.
-
-## 8. When something goes wrong
-
-Now for the part that surprises nearly everybody who comes from REST. Let's ask for two things at once, and one of them is nonsense (our forecast ends after 7 days):
-
-```graphql
-{
-  istanbul: city(uuid: "7941b0df-ccf5-48bd-a525-5392170f5117") {
-    name
-    forecasts(days: 99) { temperature }
-  }
-  africa: cities(search: { region: "africa" }) { name }
-}
-```
-
-Which status code would you send? `200`, because Cairo is there? `400`, because 99 is wrong? Both would be half a lie. GraphQL's answer is:
-
-```json
-{
-  "errors": [{
-    "message": "days: Too big: expected number to be <=7",
-    "path": ["istanbul", "forecasts"],
-    "extensions": { "code": "BAD_REQUEST" }
-  }],
-  "data": {
-    "istanbul": { "name": "Istanbul", "forecasts": null },
-    "africa": [{ "name": "Cairo" }]
-  }
-}
-```
-
-**You get what worked, and a list of what didn't.** `path` says exactly where the hole is. The app can show everything else and write "no forecast available" in this one spot.
-
-And the status code is **`200`**. The package has arrived, even if something in it is broken. So remember this rule:
-
-> **With GraphQL, never look only at the status code. Look for `errors`.**
-
-In [handler.ts](../weather-api/src/graphql/handler.ts) you can see the three steps of a request. Only the first two can end with `400`, because then nothing has been done yet:
-
-| Step | What can go wrong | Status |
-|---|---|---|
-| 1. Parse | That isn't GraphQL at all | `400` |
-| 2. Check against the schema | This field doesn't exist | `400` |
-| 3. Run | City not found, not logged in, ... | `200` with `errors` |
-
-(Servers differ here. Some answer with `200` even in the first two cases.)
-
-Since there's no status code per field, we put a code into the error: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`. They are the good old `401`, `403` and `404` in new clothes.
-
-### The surprise with the exclamation mark
-
-Now you can understand why we wrote `forecasts: [Forecast!]` and not `[Forecast!]!`.
-
-`!` promises: never `null`. But what if the forecast fails? Then GraphQL has to break its promise, and it doesn't do that. Instead, it deletes the *whole city*. If the city also had a `!`, it would delete the level above, and so on. In the end, a single failed forecast empties the whole answer.
-
-We fell into this trap ourselves while building it. With `!` everywhere, a request with four mutations answered only `"data": null`, although three of them had been carried out. A client would have believed that nothing had happened.
-
-So the rule is: **put a `!` on everything that comes for certain, and none on everything that can fail on its own.**
-
-## 9. The 1 + n trap
-
-Let's go back to the kitchen. Here's our harmless query from the beginning again:
-
-```graphql
-{ cities { name forecasts(days: 1) { temperature } } }
-```
-
-Each city calls its function `forecasts()`. Each function does its job properly and looks into the database. With six cities, our log shows this:
-
-```text
-[database] forecasts of 1 city
-[database] forecasts of 1 city
-[database] forecasts of 1 city
-[database] forecasts of 1 city
-[database] forecasts of 1 city
-[database] forecasts of 1 city
-```
-
-One query for the list, and then one more for each city: **1 + n**. With six cities, nobody notices. With a thousand, your database is on its knees. The nasty thing is that no line of code looks wrong.
-
-Imagine a waiter who walks to the kitchen for one beer, comes back, walks to the kitchen for the next beer... A good waiter goes around the table first, writes everything down, and then walks *once*.
-
-This waiter is called **DataLoader**:
-
-```ts
-forecasts: new DataLoader(getForecasts)     // getForecasts gets a list of cities
-```
-
-The resolvers don't call the database anymore, but `context.forecasts.load(city.uuid)`. That only means: "Write it down." When all of them have ordered, the loader goes to the kitchen once:
+When I ran that query on our API, the log had one line in it:
 
 ```text
 [database] forecasts of 6 cities
 ```
 
-The same answer, with one trip instead of six. The loader lives in [context.ts](../weather-api/src/graphql/context.ts). Each request gets a new one, because it also remembers what it has fetched, and Ana's answers are none of Ben's business.
+With the trip for the list, that's 2, whether there are six cities or sixty. `[beyond chapter]`
 
-You can have this problem in REST too. But there you notice it sooner, because *you* decide what is in an answer. Here any client can walk into it.
+You can make the same mistake in REST, of course. But there you write the code for each answer yourself, and you'd probably notice that you're asking a thousand times. Here the _client_ puts the query together, and it has no idea what it's doing to your kitchen. `[beyond chapter]`
 
-## 10. Keeping strangers in check
+## 10. A stranger writes the questions
 
-In REST, you decide which questions there are. In GraphQL, a stranger writes the question. That is the whole charm of it, and the whole danger.
+This is the part that would keep me awake if I ran such a server.
 
-Remember rate limiting from chapter 1: so many requests per minute. It's nearly useless here, because **a single request can contain the work of ten thousand.** There are two ways to do that:
+In REST, I decide which questions can be asked. I can go through them one by one and make sure that none of them is too expensive. In GraphQL, _you_ write the question, and I've never met you.
 
-**Going deep.** A city has forecasts, each forecast has a city, which has forecasts:
+### Going in circles
 
-```graphql
-{ cities { forecasts { city { forecasts { city { forecasts { city { name } } } } } } } }
-```
-
-With 10 cities and 3 days, that's already 270 names, and each further round makes it three times more.
-
-**Going wide.** The same thing again and again, under different names:
+Remember the drawing in section 4, where you could walk from the city to the forecast and back to the city? Nobody said that you have to stop.
 
 ```graphql
-{ a1: cities { name }  a2: cities { name }  a3: cities { name }  ...and so on until a1000 }
-```
-
-That's great for guessing passwords, by the way. A thousand attempts with `obtainJwt`, and to your rate limit it's one request.
-
-Our API has a limit for both, in [limits.ts](../weather-api/src/graphql/limits.ts): five levels at most, and no more than 1,000 words and brackets. Both are checked before a single resolver runs:
-
-```json
-{"errors":[{"message":"The query has 8 levels, but only 5 are allowed."}]}
-```
-
-That still leaves room for about seventy attempts at a password in one request. For a real API, you would also count failed logins.
-
-### What else helps
-
-| Measure | Idea |
-|---|---|
-| **Cost** | Every field has a price, `cities` more than `name`. Each client has a budget |
-| **Time limit** | What takes longer than a few seconds is stopped |
-| **Allowlist** | You accept only queries that you know |
-
-The last one is the strongest. If only your own app uses the API, you know all of its queries. Put them on a list, and refuse everything else. The freedom remains for your developers, and strangers don't get any.
-
-### Who may do what?
-
-In REST, we had a guard in front of the address: only admins may `POST` to `/api/cities`. Here everything goes through one door, so a guard there would either stop everybody or nobody. The question has to be asked further inside, in each resolver:
-
-```ts
-createCity({ data }, context) {
-  context.requireAdmin()
-  return toCity(cityService.createCity(validate(citySchema, data)))
+{
+  cities {
+    forecasts {
+      city {
+        forecasts {
+          city {
+            forecasts {
+              city {
+                name
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }
 ```
 
-That's easy to forget. And data can be reached on *several paths*. If someday a user's email address is reachable over `city → fans → email`, it's no help that you have protected `users`. So the safest place for such rules is deep down, in the services.
+It's a perfectly legal query. It's also absurd: which city is Cairo's forecast for? Cairo. And what's the forecast there? But the server doesn't see the joke, and it works everything out. With 10 cities and 3 forecasts for each, every round trip multiplies the number by 3: `[beyond chapter]`
 
-## 11. Documentation for free
+$$10 \times 3 \times 3 \times 3 = 270$$
 
-You can ask a GraphQL API about itself:
+So there are 270 names in the answer, and they're the same 10 names over and over. Each further round costs the attacker a couple of dozen characters of typing. Let's see what it costs us:
+
+| Rounds | Names in the answer |
+| ------ | ------------------- |
+| 3      | 270                 |
+| 4      | 810                 |
+| 5      | 2,430               |
+| 10     | 590,490             |
+
+The book calls this a **recursive query attack**. The defence is simple once you've seen the danger: limit how deep a query may go. Ours allows five levels, and it answers `The query has 8 levels, but only 5 are allowed.` before a single resolver has been called. `[beyond chapter]`
+
+### Going wide
+
+You could also stay on the ground and spread out. With aliases, the same field can be used as often as you like:
 
 ```graphql
-{ __type(name: "Forecast") { fields { name description } } }
+query AliasQuery {
+  Cairo: cities(filters: { name: { exact: "Cairo" } }) {
+    uuid
+    name
+  }
+  Sydney: cities(filters: { name: { exact: "Sydney" } }) {
+    uuid
+    name
+  }
+}
+```
+
+It's a handy feature, and there's nothing wrong with two. But what about a thousand? Now think of the rate limit from the REST chapter, the one that counts requests per minute. How many requests is this? _One._ The guard at the door counts people, and this person is carrying a thousand suitcases. If they contain a thousand guesses at a password, you'll wish you'd counted suitcases. `[beyond chapter]`
+
+This is a **batch attack**, and the book suggests a limit on the number of operations in one request, three for example. It also helps to stop queries that take too long, and to lock out clients who keep sending expensive ones.
+
+### The strictest answer
+
+There's a way to be rid of nearly all of this. If the only one who uses your API is your own app, then you know every query it'll ever send. So make a list, and refuse everything that isn't on it, with a `403`. That's an **allowlist**. To compare queries properly, the server first tidies them up: it removes the spaces and puts everything into alphabetical order. That way the same question in a different handwriting is still recognized. While you're developing, you leave the list switched off, so that you can play.
+
+It's a little funny when you think about it. We went to all this trouble so that clients could ask anything they like, and the safest thing to do is to let them ask only what's on a list. But the freedom isn't lost. Your developers have it while they're building the app, and strangers don't have it afterwards.
+
+### Who may do what?
+
+In REST we could put a guard in front of an address: only administrators may `POST` to `/api/cities`. Here everybody comes through the same door, whether they want to read the weather or delete Tokyo. So the guard has to stand further inside, at each single field. In the book it looks like this:
+
+```python
+create_city: CityType = create(
+    CityInput,
+    permission_classes=[IsAuthenticated, IsAdmin]
+)
+```
+
+And you mustn't forget one. In a graph there may be several paths to the same dot, and it doesn't help to lock the front door of a room that also has a side door. `[beyond chapter]`
+
+## 11. An API that describes itself
+
+For the REST API, somebody had to write down what it can do, and keep that file up to date forever. But a GraphQL server already has such a description. It needs the schema to check queries. So why not let people ask for it?
+
+```graphql
+{
+  __schema {
+    types {
+      name
+    }
+  }
+}
 ```
 
 ```json
-{"data":{"__type":{"fields":[
-  {"name":"date","description":null},
-  {"name":"temperature","description":"In degrees Celsius"},
-  {"name":"rainProbability","description":"In percent"},
-  {"name":"city","description":null}
-]}}}
+{
+  "data": {
+    "__schema": { "types": [{ "name": "Query" }, { "name": "CityType" }] }
+  }
+}
 ```
 
-This is called **introspection**, and everything that belongs to it begins with two underscores. The descriptions come from the schema, where they are written in quotation marks above the field.
+(The real list is longer.) This is called **introspection**, and everything that belongs to it starts with two underscores. When GraphiQL completes your words as you type and shows you its documentation, it hasn't been told anything about weather. It asked.
 
-Tools are built on this. **GraphiQL** gets the whole schema, completes your words while you type, and has documentation that you can click through (the book icon at the top left). Nobody had to write it. In chapter 1, we wrote an OpenAPI file by hand and had to keep it up to date.
+Of course, whatever is convenient for your friends is convenient for burglars too. An attacker gets a complete floor plan of your house. So the usual advice is to have introspection and GraphiQL while you develop and to switch them off in production. But don't mistake that for a lock. The book mentions a tool called Clairvoyance that can work out a schema even when introspection is off. What people mustn't see needs a permission check.
 
-There's a catch, of course: an attacker gets the map of your house as well. So our API switches off both introspection and GraphiQL in production. That's no real protection, only a closed curtain. What nobody may see needs a permission check.
+### Why there's no version 2
 
-### New version? No, thanks
+In REST, versions were a headache. GraphQL APIs mostly do without them, and you can work out for yourself why.
 
-In REST, we had `?version=v1`. GraphQL APIs usually do without versions. Why does that work?
+Suppose I add a field, `population`, to every city. In REST, everyone who asks for a city now gets a population, whether they're ready for it or not. In GraphQL, an old app sends the same form as yesterday. The form doesn't mention `population`, so the answer doesn't either, and the app never learns that something has changed. You can keep adding things forever without disturbing anybody. It's only when you take something _away_ that you have to be careful. And nobody forces you: GitHub, for example, does occasionally put versions on its fields.
 
-Because each client says which fields it needs. If you add a new one, nobody notices. Old clients don't ask for it, so they don't get it. And if you want to get rid of a field, you mark it:
+## 12. Where did the work go?
 
-```graphql
-temperature: Int! @deprecated(reason: "Use temperatureCelsius")
-```
+Let's collect the advantages. The client gets exactly what it needs, in one trip, and that's a blessing on a phone. A screen can change without anyone touching the server. The documentation can't be out of date, because it _is_ the schema. And you can hide a whole zoo of old services behind a single friendly entrance.
 
-The tools show it crossed out. You can see in your logs who still uses it, and when nobody does anymore, you delete it.
+Now the bill, which I promised in section 2.
 
-## 12. When to use GraphQL
+**Storing answers got hard.** In REST, the address said what the question was, so any machine along the way could keep a copy of the answer. Now there's one address for everything, and from the outside all questions look alike. All that machinery for copies, which the web gave us for free, can't help us here, and we have to arrange something ourselves.
 
-### What speaks for it
+**Rate limiting got hard**, because requests no longer have a similar size. **Status codes say very little**, and a tool that only watches for them will report that everything is wonderful. **Files don't fit in** at all: the specification doesn't cover uploads, so most people build an ordinary address next to it, or send the file as text and make it bigger. And there are the 1 + n trips, the depth limits and the permissions on each field, which are all the cook's problem now.
 
-- **Exactly what you need**, in one request. That's good for phones and bad connections.
-- **The app can change without the server.** A new screen needs other fields? Write another query.
-- **Types and documentation** are always there and always correct.
-- **One front door** for many services.
+If you put the two lists side by side, you see something rather satisfying. _The work hasn't disappeared. It has moved from the client to the server._ `[beyond chapter]` That tells you when to use it. If you have a lot of different clients, then you do the work once on the server and all of them benefit. That was exactly Facebook's situation. If you have a single client, and you write both sides yourself, then you've mostly moved the work from your left hand to your right.
 
-### What speaks against it
+So take GraphQL when there are many kinds of screens, when the data is richly connected, or when you want one entrance to many sources. The authors also like it for quick prototypes. Stay with REST when your API is public and simple, or when the same answers go to everybody and you want them stored close to the readers `[beyond chapter]`. And you can have both. Our weather-api does, with two doors that lead to the same kitchen.
 
-- **Caching is hard.** In REST, the address says what it is about, and every cache in the world can work with that. Here it's always the same address with a `POST`. You have to take care of caching yourself, usually in the client.
-- **The server has more to do.** 1 + n, depth, width, cost: all of this is your job now.
-- **Errors with status `200`** confuse tools that only look at the code.
-- **Files** aren't covered. For uploading photos, most people build a normal REST address next to it.
-- **It's a lot of machinery.** For three addresses and one client, it isn't worth it.
+### Where people trip
 
-### REST and GraphQL side by side
+- Leaving GraphiQL open to the public. In the book's service it's only there during development.
+- Believing that GraphQL can't over-fetch. It can, if the client asks for more than it needs. It only makes it less likely.
+- Spreading GraphQL over several addresses. It's possible, but it goes against the idea.
+- Forgetting about browsers. Another website might send requests in your name (this is called cross-site request forgery, or CSRF), and the server has to protect you from it.
+- Trusting generated create, update and delete functions with complicated rules. They're fine for simple cases.
 
-| | REST | GraphQL |
-|---|---|---|
-| You think in | Things with addresses | Things and their connections |
-| Addresses | Many | One |
-| Who decides what's in the answer? | The server | The client |
-| Something went wrong | Status code | `errors` in the answer |
-| Caching | Built into HTTP | Do it yourself |
-| New version | `v2` | Add fields, mark old ones |
-| Easy for | The server | The client |
+The book trips in a few places, too. In Example 6-9 the city is still called "Tokyo" after it was renamed to "Tokio". The explanation of the 1 + n problem starts out with cities and ends up with articles and comments. And Example 6-13 says `rise` where Python wants `raise`.
 
-The last line is the most honest one. **GraphQL doesn't make the work disappear. It moves it from the client to the server.** That's a good deal if you have many different clients. It's a bad one if you have a single client, and you are writing both sides yourself.
+## 13. Now you explain it
 
-### So what do I choose?
+The same game as last time. Find somebody who knows REST, or a patient cat, and explain it without the fancy words.
 
-| Your situation | Take |
-|---|---|
-| Many different screens or apps, data with many connections | **GraphQL** |
-| One tidy entrance for many services | **GraphQL** |
-| A public API for everybody | [REST](./01-rest.md), it's the one that everybody knows |
-| The same data for all, and lots of it | [REST](./01-rest.md), because of the caches |
-| Small and simple | [REST](./01-rest.md) |
-
-And you can have both. Our weather API shows it: two doors, and the same kitchen behind them.
-
----
-
-## Remember this
-
-- The client describes the shape, and the answer has that shape.
-- The **schema** says what exists, and the **resolvers** get it. A resolver runs only if somebody asks for its field.
-- **Query** reads, **mutation** changes. Mutations run one after the other.
-- Put values into **variables**, never into the text of the query.
-- Errors often come with status `200`. Look for `errors`.
-- A `!` on something that can fail takes everything around it down with it.
-- **1 + n**: without a DataLoader, every city goes to the database on its own.
-- Don't only count requests. Limit how deep and how wide a query may be.
-
-## Check yourself
-
-1. Your app needs only names, but gets twenty fields. What is this called, and how does GraphQL solve it?
-2. Why does nobody look into the weather database for `{ cities { name } }`?
-3. The answer has the status `200`. Has everything worked?
-4. Your query shows 50 cities with their forecasts. How many trips to the database are there without a DataLoader, and how many with one?
-5. Somebody sends you one request per minute, and your database is at 100 %. How can that be?
-6. Why is it hard for a CDN to cache GraphQL?
-7. Why doesn't a new field break old clients?
-8. You want a small public API that gives everybody the same list of holidays. GraphQL or REST?
+1. Explain why a limit of 1,000 requests per minute protects a REST API quite well and a GraphQL API rather badly.
+2. Explain why a list of 50 cities with forecasts can mean 51 trips to the database, although every line of the code is sensible, and how to get it down to 2.
+3. Explain why a new field doesn't disturb old apps, and why a `200` doesn't mean that everything worked.
 
 <details>
-<summary>Answers</summary>
+<summary>What I would say</summary>
 
-1. Over-fetching. The client lists the fields that it needs and gets only those.
-2. The resolver of `forecasts` is called only if the field is in the query.
-3. You don't know yet. Look for `errors` in the answer.
-4. Without: 1 for the cities and 50 for the forecasts, so 51. With: 2.
-5. The request is very deep or very wide and causes thousands of database queries. Counting requests doesn't help, you have to limit the size of a query.
-6. All requests are a `POST` to the same address. The cache can't tell from the outside what was asked for.
-7. Clients only get what they ask for. The old ones don't know the new field, so they don't ask for it.
-8. REST. Everybody gets the same, so caches can do nearly all the work, and people can simply open the address in the browser.
+1. In REST, I decided what one request can cost, so counting requests is a fair way of counting work. In GraphQL, you decide. You can go around in circles or ask for the same thing a thousand times under different names, and it's still one request. So I have to measure how deep and how wide the question is.
+2. One trip gets the list. Then each city looks after its own forecast, and since none of them knows about the others, they go one by one: 1 + 50. If they leave notes instead, and a helper collects the notes and goes once, it's 1 + 1.
+3. An old app sends its old form, and the form doesn't mention the new field, so it's not in the answer. And the `200` only says that the parcel has arrived. An answer has many parts, and some can fail while others work. The list of what failed is inside, under `errors`.
 
 </details>
 
-## Try it yourself
+**If you remember only three things**
 
-Start the API and open http://localhost:3000/graphiql.
+- A query is the answer with the values rubbed out, and the server fills them in, one resolver per field.
+- The answer can be partly right. Look for `errors`, whatever the status code says.
+- The client gets the freedom, and the server gets the work: 1 + n trips, expensive queries, storing answers, and a permission check at each field.
 
-1. Get the names and countries of all cities in Asia.
-2. Add the forecast for two days, with the date and the chance of rain.
-3. Write `nam` instead of `name`. What does the editor do before you even send it?
-4. Get a token with `obtainJwt`, put it into *Headers*, and create the city where you live.
-5. In a single request, rename it and delete it twice. What is in `data` and what is in `errors`? (Give the two deletes different aliases.)
-6. Watch the terminal while you ask for all cities with forecasts. How many trips to the database do you see? Then go to [resolvers.ts](../weather-api/src/graphql/resolvers.ts) and replace `await context.forecasts.load(city.uuid)` with `(await getForecasts([city.uuid]))[0]` (you have to import `getForecasts`). What has changed?
-7. Try to build a query with six levels.
+To see it for yourself, start the [weather-api](../weather-api/README.md), open http://localhost:3000/graphiql, and try to annoy it with a query that's too deep. After that there are [exercises](../exercises/02-graphql/), with a complete GraphQL server in one small file.
 
-**More:** [the exercises of chapter 2](../exercises/02-graphql/), with a complete GraphQL server in a single small file
+---
 
-Back to [chapter 1, REST](./01-rest.md) or to the [list of chapters](./README.md)
+## 14. Tables to look things up
+
+### Words
+
+| Word          | Meaning                                                                               |
+| ------------- | ------------------------------------------------------------------------------------- |
+| Schema        | The list of everything that exists, with types                                        |
+| Type          | The shape of some data. _Input types_ go in, _output types_ come out                  |
+| Scalar        | A single value: `Int`, `Float`, `String`, `Boolean`, `ID`, or one you define yourself |
+| Field         | One piece of data you can ask for. It may take arguments                              |
+| Selection set | The fields between `{` and `}`                                                        |
+| Document      | The text that the client sends                                                        |
+| Query         | Reads something                                                                       |
+| Mutation      | Changes something                                                                     |
+| Subscription  | Keeps sending you news when something happens, often over a WebSocket                 |
+| Resolver      | The function that gets the value of a field                                           |
+| Variable      | A value that travels separately from the text, such as `$city`                        |
+| Alias         | Your own name for a field in the answer                                               |
+| Introspection | Asking the API about its schema                                                       |
+
+### Reading and changing data
+
+|        | REST                        | GraphQL, as in the book              |
+| ------ | --------------------------- | ------------------------------------ |
+| Create | `POST /api/cities`          | `createCity(data: {...})`            |
+| Read   | `GET /api/cities`           | `cities {...}`                       |
+| Update | `PATCH /api/cities/{uuid}`  | `updateCity(data: {uuid: ..., ...})` |
+| Delete | `DELETE /api/cities/{uuid}` | `deleteCity(data: {uuid: ...})`      |
+
+### Attacks and what helps
+
+| Attack              | What happens                                         | What helps                                                        |
+| ------------------- | ---------------------------------------------------- | ----------------------------------------------------------------- |
+| Introspection abuse | Somebody reads your whole schema                     | Switch it off in production, publish the documentation separately |
+| Undesirable query   | An expensive question, or one that reveals something | An allowlist                                                      |
+| Recursive query     | Going round in circles                               | A limit for the depth                                             |
+| Batch query         | Very many operations or aliases in one request       | A limit for the number, and a time limit                          |
+
+### Three styles side by side
+
+The first two columns come from chapters 5 and 6. The book gets to gRPC in chapter 8, so most of that column is `[beyond chapter]`.
+
+|                                  | REST                                   | GraphQL                                    | gRPC `[beyond chapter]`           |
+| -------------------------------- | -------------------------------------- | ------------------------------------------ | --------------------------------- |
+| You think in                     | Things                                 | Things and their connections               | Functions that you call           |
+| Addresses                        | Many                                   | Typically one                              | One per method                    |
+| Who decides what's in the answer | The server                             | The client                                 | The server                        |
+| Format                           | Usually text, such as JSON             | Usually JSON                               | Binary (Protocol Buffers)         |
+| Storing answers                  | Built into HTTP                        | Hard, you arrange it yourself              | Not built in                      |
+| When something fails             | HTTP status codes                      | `errors` in the answer, usually with `200` | Its own status codes              |
+| New versions                     | No agreed way                          | You add fields                             | You add numbered fields           |
+| Documentation                    | Written or generated, such as OpenAPI  | The schema                                 | The `.proto` file                 |
+| Good for                         | Public APIs, systems you don't control | Phones, connected data, many sources       | Traffic between your own services |
+
+Back to [REST](./01-rest.md) or to the [list of chapters](./README.md)
